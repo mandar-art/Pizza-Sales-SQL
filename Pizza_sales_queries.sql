@@ -1,0 +1,80 @@
+CREATE DATABASE PIZZAHUT;
+USE PIZZAHUT;
+SHOW tables;
+SELECT * FROM PIZZAS;
+SELECT * FROM PIZZA_TYPES;
+SELECT * FROM ORDERS;
+SELECT * FROM ORDER_DETAILS;
+
+-- Retrieve the total number of orders placed.
+SELECT COUNT(*) FROM ORDERS;
+
+-- Calculate the total revenue generated from pizza sales.
+SELECT ROUND(SUM((P.PRICE * O.QUANTITY)), 2) AS TOTAL_SALES
+FROM PIZZAS P INNER JOIN ORDER_DETAILS O ON P.PIZZA_ID = O.PIZZA_ID;
+
+-- Identify the highest-priced pizza.
+WITH CTE AS
+(SELECT P.PIZZA_ID, T.PIZZA_TYPE_ID, T.NAME, P.PRICE
+FROM PIZZAS P INNER JOIN PIZZA_TYPES T ON P.PIZZA_TYPE_ID = T.PIZZA_TYPE_ID)
+SELECT * FROM CTE WHERE PRICE = (SELECT MAX(PRICE) FROM CTE)
+;
+
+-- Identify the most common pizza size ordered.
+SELECT P.SIZE, COUNT(P.SIZE) AS 'NO OD ORDERS' FROM PIZZAS P INNER JOIN ORDER_DETAILS O ON P.PIZZA_ID = O.PIZZA_ID
+group by P.SIZE order by 2 DESC;
+
+-- List the top 5 most ordered pizza types along with their quantities.
+SELECT T.NAME, SUM(O.QUANTITY)
+FROM PIZZAS P INNER JOIN PIZZA_TYPES T ON P.PIZZA_TYPE_ID = T.PIZZA_TYPE_ID INNER JOIN
+ORDER_DETAILS O ON O.PIZZA_ID = P.PIZZA_ID
+group by 1 order by 2 DESC LIMIT 5;
+
+-- Join the necessary tables to find the total quantity of each pizza category ordered.
+SELECT T.CATEGORY, SUM(O.QUANTITY) AS ORDER_COUNT
+FROM PIZZAS P INNER JOIN PIZZA_TYPES T ON P.PIZZA_TYPE_ID = T.PIZZA_TYPE_ID INNER JOIN
+ORDER_DETAILS O ON O.PIZZA_ID = P.PIZZA_ID
+group by 1 order by 2 DESC;
+
+-- Determine the distribution of orders by hour of the day.
+ALTER TABLE ORDERS MODIFY COLUMN DATE date;
+ALTER TABLE ORDERS MODIFY COLUMN TIME time;
+DESCRIBE ORDERS;
+SELECT HOUR(TIME) AS 'HOUR OF DAY', COUNT(ORDER_ID) AS 'ORDERS_COUNT' FROM ORDERS group by 1 order by 1;
+
+-- Join relevant tables to find the category-wise distribution of pizzas.
+SELECT CATEGORY, COUNT(*) FROM PIZZA_TYPES
+group by 1;
+
+-- Group the orders by date and calculate the average number of pizzas ordered per day.
+SELECT dayofmonth(DATE) AS 'DATE', COUNT(ORDER_ID) AS 'ORDER COUNT' FROM ORDERS group by 1;
+SELECT (SELECT SUM(QUANTITY) FROM ORDER_DETAILS) / COUNT(DISTINCT date) AS 'AVG ORDERS' FROM ORDERS;
+
+-- Determine the top 3 most ordered pizza types based on revenue.
+SELECT T.NAME, SUM(P.PRICE*D.QUANTITY) AS 'REVENUE' FROM 
+PIZZAS P JOIN PIZZA_TYPES T ON P.PIZZA_TYPE_ID = T.PIZZA_TYPE_ID JOIN ORDER_DETAILS D ON D.PIZZA_ID = P.PIZZA_ID
+group by 1 order by 2 DESC LIMIT 3;
+
+-- Calculate the percentage contribution of each pizza type to total revenue.
+WITH CTE AS
+(SELECT T.CATEGORY, ROUND(SUM(P.PRICE*D.QUANTITY),2) AS 'REVENUE' FROM 
+PIZZAS P JOIN PIZZA_TYPES T ON P.PIZZA_TYPE_ID = T.PIZZA_TYPE_ID JOIN ORDER_DETAILS D ON D.PIZZA_ID = P.PIZZA_ID
+group by 1)
+SELECT * , ROUND(REVENUE*100 / (SELECT SUM(REVENUE) FROM CTE), 2) AS 'PER SALES' FROM CTE order by 3 DESC;
+
+-- Analyze the cumulative revenue generated over time.
+WITH CTE AS
+(SELECT OD.DATE, ROUND(SUM((P.PRICE * O.QUANTITY)),2) AS 'REVENUE'
+FROM ORDER_DETAILS O JOIN PIZZAS P ON O.PIZZA_ID = P.PIZZA_ID JOIN ORDERS OD ON OD.ORDER_ID = O.ORDER_ID
+group by 1)
+SELECT DATE, REVENUE, SUM(REVENUE) OVER(order by DATE) AS 'CUM_SALE' FROM CTE
+;
+
+-- Determine the top 3 most ordered pizza types based on revenue for each pizza category.
+WITH CTE AS
+(SELECT *, RANK() OVER(partition by CATEGORY ORDER BY REVENUE DESC) AS RK from
+(SELECT T.CATEGORY, T.NAME, SUM((P.PRICE * O.QUANTITY)) AS 'REVENUE'
+FROM ORDER_DETAILS O JOIN PIZZAS P ON O.PIZZA_ID = P.PIZZA_ID JOIN PIZZA_TYPES T ON T.PIZZA_TYPE_ID = P.PIZZA_TYPE_ID
+group by 1, 2) AS A)
+SELECT * FROM CTE WHERE RK<=3;
+
